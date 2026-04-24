@@ -1,0 +1,441 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== AUTH ====================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  avatar        String?
+  role          UserRole  @default(STUDENT)
+  band          Float     @default(0)
+  targetBand    Float     @default(6.5)
+  targetDate    DateTime?
+  xp            Int       @default(0)
+  streak        Int       @default(0)
+  lastActiveAt  DateTime?
+  isPremium     Boolean   @default(false)
+  premiumUntil  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  testAttempts  TestAttempt[]
+  writingSubmissions WritingSubmission[]
+  speakingAttempts   SpeakingAttempt[]
+  practiceResults    PracticeResult[]
+  flashcards         UserFlashcard[]
+  studyPlans         StudyPlan[]
+  notifications      Notification[]
+  streakHistory      StreakHistory[]
+  classStudents      ClassStudent[]
+  assignments        AssignmentSubmission[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+// ==================== TESTS ====================
+
+model Test {
+  id          String     @id @default(cuid())
+  title       String
+  type        TestType
+  difficulty  BandLevel
+  duration    Int
+  isPublished Boolean    @default(false)
+  isFree      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  sections    TestSection[]
+  attempts    TestAttempt[]
+
+  @@map("tests")
+}
+
+enum TestType {
+  FULL_MOCK
+  LISTENING
+  READING
+  WRITING
+  SPEAKING
+  MINI_QUIZ
+}
+
+enum BandLevel {
+  BAND_0_3
+  BAND_3_45
+  BAND_45_65
+  BAND_65_8
+}
+
+model TestSection {
+  id        String      @id @default(cuid())
+  testId    String
+  skill     SkillType
+  title     String
+  duration  Int
+  order     Int
+  passage   String?
+
+  test      Test        @relation(fields: [testId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@map("test_sections")
+}
+
+enum SkillType {
+  LISTENING
+  READING
+  WRITING
+  SPEAKING
+}
+
+model Question {
+  id           String       @id @default(cuid())
+  sectionId    String
+  type         QuestionType
+  text         String
+  options      String[]
+  correctAnswer String
+  explanation  String?
+  order        Int
+  points       Int          @default(1)
+  bandLevel    BandLevel    @default(BAND_0_3)
+
+  section      TestSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  answers      TestAnswer[]
+  practiceResults PracticeResult[]
+
+  @@map("questions")
+}
+
+enum QuestionType {
+  MCQ
+  MATCHING_HEADINGS
+  SENTENCE_COMPLETION
+  TRUE_FALSE_NOT_GIVEN
+  SHORT_ANSWER
+  FILL_IN_BLANK
+  LABELING
+  SUMMARY_COMPLETION
+}
+
+// ==================== TEST ATTEMPTS ====================
+
+model TestAttempt {
+  id           String        @id @default(cuid())
+  userId       String
+  testId       String
+  status       AttemptStatus @default(IN_PROGRESS)
+  startedAt    DateTime      @default(now())
+  completedAt  DateTime?
+  rawScore     Int?
+  bandScore    Float?
+  tabSwitches  Int           @default(0)
+  flaggedQuestions Int[]
+
+  user         User          @relation(fields: [userId], references: [id])
+  test         Test          @relation(fields: [testId], references: [id])
+  answers      TestAnswer[]
+  sectionScores SectionScore[]
+
+  @@map("test_attempts")
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+  TIMED_OUT
+}
+
+model TestAnswer {
+  id          String      @id @default(cuid())
+  attemptId   String
+  questionId  String
+  answer      String
+  isCorrect   Boolean?
+  savedAt     DateTime    @default(now())
+
+  attempt     TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question    Question    @relation(fields: [questionId], references: [id])
+
+  @@unique([attemptId, questionId])
+  @@map("test_answers")
+}
+
+model SectionScore {
+  id          String      @id @default(cuid())
+  attemptId   String
+  skill       SkillType
+  rawScore    Int
+  totalScore  Int
+  bandScore   Float
+
+  attempt     TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@map("section_scores")
+}
+
+// ==================== WRITING ====================
+
+model WritingSubmission {
+  id          String    @id @default(cuid())
+  userId      String
+  taskType    WritingTaskType
+  prompt      String
+  essay       String
+  wordCount   Int
+  bandScore   Float?
+  taskResponse Float?
+  coherence   Float?
+  lexical     Float?
+  grammar     Float?
+  feedback    String?
+  corrections String?
+  rewrite     String?
+  createdAt   DateTime  @default(now())
+
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@map("writing_submissions")
+}
+
+enum WritingTaskType {
+  TASK_1
+  TASK_2
+}
+
+// ==================== SPEAKING ====================
+
+model SpeakingAttempt {
+  id              String   @id @default(cuid())
+  userId          String
+  part            SpeakingPart
+  topic           String
+  transcript      String?
+  audioUrl        String?
+  bandScore       Float?
+  fluency         Float?
+  pronunciation   Float?
+  lexical         Float?
+  grammar         Float?
+  feedback        String?
+  duration        Int?
+  createdAt       DateTime @default(now())
+
+  user            User     @relation(fields: [userId], references: [id])
+
+  @@map("speaking_attempts")
+}
+
+enum SpeakingPart {
+  PART_1
+  PART_2
+  PART_3
+}
+
+// ==================== PRACTICE ====================
+
+model PracticeResult {
+  id          String    @id @default(cuid())
+  userId      String
+  questionId  String
+  answer      String
+  isCorrect   Boolean
+  timeSpent   Int?
+  createdAt   DateTime  @default(now())
+
+  user        User      @relation(fields: [userId], references: [id])
+  question    Question  @relation(fields: [questionId], references: [id])
+
+  @@map("practice_results")
+}
+
+// ==================== FLASHCARDS ====================
+
+model Flashcard {
+  id          String    @id @default(cuid())
+  word        String
+  definition  String
+  example     String?
+  bandLevel   BandLevel
+  category    String?
+  createdAt   DateTime  @default(now())
+
+  userCards   UserFlashcard[]
+
+  @@map("flashcards")
+}
+
+model UserFlashcard {
+  id          String    @id @default(cuid())
+  userId      String
+  flashcardId String
+  nextReview  DateTime  @default(now())
+  interval    Int       @default(1)
+  easeFactor  Float     @default(2.5)
+  repetitions Int       @default(0)
+
+  user        User      @relation(fields: [userId], references: [id])
+  flashcard   Flashcard @relation(fields: [flashcardId], references: [id])
+
+  @@unique([userId, flashcardId])
+  @@map("user_flashcards")
+}
+
+// ==================== STUDY PLAN ====================
+
+model StudyPlan {
+  id          String    @id @default(cuid())
+  userId      String
+  title       String
+  bandTarget  Float
+  deadline    DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user        User      @relation(fields: [userId], references: [id])
+  tasks       StudyTask[]
+
+  @@map("study_plans")
+}
+
+model StudyTask {
+  id          String    @id @default(cuid())
+  planId      String
+  title       String
+  skill       SkillType
+  type        String
+  isCompleted Boolean   @default(false)
+  dueDate     DateTime?
+  order       Int
+
+  plan        StudyPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@map("study_tasks")
+}
+
+// ==================== GAMIFICATION ====================
+
+model StreakHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime @default(now())
+  xpEarned  Int      @default(0)
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([userId, date])
+  @@map("streak_history")
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+// ==================== CLASSES (B2B) ====================
+
+model Class {
+  id          String    @id @default(cuid())
+  name        String
+  teacherId   String
+  code        String    @unique
+  createdAt   DateTime  @default(now())
+
+  students    ClassStudent[]
+  assignments Assignment[]
+
+  @@map("classes")
+}
+
+model ClassStudent {
+  id        String   @id @default(cuid())
+  classId   String
+  userId    String
+  joinedAt  DateTime @default(now())
+
+  class     Class    @relation(fields: [classId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([classId, userId])
+  @@map("class_students")
+}
+
+model Assignment {
+  id          String    @id @default(cuid())
+  classId     String
+  title       String
+  description String?
+  dueDate     DateTime?
+  type        String
+  createdAt   DateTime  @default(now())
+
+  class       Class     @relation(fields: [classId], references: [id], onDelete: Cascade)
+  submissions AssignmentSubmission[]
+
+  @@map("assignments")
+}
+
+model AssignmentSubmission {
+  id           String    @id @default(cuid())
+  assignmentId String
+  userId       String
+  content      String?
+  score        Float?
+  submittedAt  DateTime  @default(now())
+
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id])
+
+  @@unique([assignmentId, userId])
+  @@map("assignment_submissions")
+}
